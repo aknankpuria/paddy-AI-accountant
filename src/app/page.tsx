@@ -1,103 +1,169 @@
-import Image from "next/image";
+'use client';
+
+import { useState, useEffect, FormEvent } from 'react';
+import { type Account, type InventoryItem } from '@prisma/client'; // Import Prisma types for type safety
+
+// Extend the InventoryItem type to include stock in kg for display
+interface DisplayInventoryItem extends InventoryItem {
+  currentStockInKg?: number;
+}
 
 export default function Home() {
-  return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+  const [transactionText, setTransactionText] = useState<string>('');
+  const [loading, setLoading] = useState<boolean>(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [inventoryItems, setInventoryItems] = useState<DisplayInventoryItem[]>([]);
+
+  // Function to fetch dashboard data
+  const fetchDashboardData = async () => {
+    try {
+      const accountsRes = await fetch('/api/dashboard/accounts');
+      const accountsData = await accountsRes.json();
+      setAccounts(accountsData);
+
+      const inventoryRes = await fetch('/api/dashboard/inventory');
+      const inventoryData: InventoryItem[] = await inventoryRes.json();
+
+      // Calculate currentStockInKg for display
+      const inventoryWithKg = inventoryData.map(item => ({
+        ...item,
+        currentStockInKg: item.unit === 'bags' && item.weightPerUnit
+          ? item.currentStock.toNumber() * item.weightPerUnit.toNumber()
+          : undefined,
+      }));
+      setInventoryItems(inventoryWithKg);
+
+    } catch (err) {
+      console.error('Failed to fetch dashboard data:', err);
+      setError('Failed to load dashboard data.');
+    }
+  };
+
+  useEffect(() => {
+    fetchDashboardData(); // Fetch data when component mounts
+  }, []);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setMessage(null);
+    setError(null);
+
+    try {
+      const response = await fetch('/api/process-transaction', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ transactionText }),
+      });
+
+      const data = await response.json();
+
+      if (response.ok) {
+        setMessage(data.message || 'Transaction processed successfully!');
+        setTransactionText(''); // Clear input
+        fetchDashboardData(); // Refresh dashboard data
+      } else {
+        setError(data.error || 'Failed to process transaction.');
+      }
+    } catch (err: any) {
+      console.error('Frontend error:', err);
+      setError('An unexpected error occurred: ' + err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-gray-100 p-8 flex flex-col items-center">
+      <h1 className="text-5xl font-extrabold text-blue-800 mb-10 mt-4">AI Munim Ji</h1>
+      <p className="text-lg text-gray-700 mb-8 max-w-2xl text-center">
+        Simplify your bookkeeping. Just type your transaction in plain language and let AI Munim Ji do the rest.
+      </p>
+
+      {/* Transaction Input Form */}
+      <form onSubmit={handleSubmit} className="w-full max-w-2xl bg-white p-8 rounded-lg shadow-md mb-10">
+        <label htmlFor="transactionInput" className="block text-xl font-semibold text-gray-800 mb-4">
+          Enter Transaction:
+        </label>
+        <textarea
+          id="transactionInput"
+          className="w-full p-4 border border-gray-300 rounded-md text-lg focus:ring-blue-500 focus:border-blue-500 transition duration-150 ease-in-out"
+          rows={4}
+          placeholder="e.g., 'Bought 100 bags paddy from Ajay on credit for ₹150,000' or 'Sold 50 bags rice bran for cash ₹25,000'"
+          value={transactionText}
+          onChange={(e) => setTransactionText(e.target.value)}
+          disabled={loading}
+        ></textarea>
+        <button
+          type="submit"
+          className="mt-6 w-full py-3 px-6 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xl rounded-md shadow-lg transition duration-200 ease-in-out disabled:opacity-50 disabled:cursor-not-allowed"
+          disabled={loading || transactionText.trim() === ''}
+        >
+          {loading ? 'Processing...' : 'Process Transaction'}
+        </button>
+
+        {message && (
+          <p className="mt-4 text-green-600 bg-green-50 p-3 rounded-md border border-green-200 text-center font-medium">
+            {message}
+          </p>
+        )}
+        {error && (
+          <p className="mt-4 text-red-600 bg-red-50 p-3 rounded-md border border-red-200 text-center font-medium">
+            Error: {error}
+          </p>
+        )}
+      </form>
+
+      {/* Dashboard Section */}
+      <div className="w-full max-w-4xl bg-white p-8 rounded-lg shadow-md">
+        <h2 className="text-3xl font-bold text-gray-900 mb-6">Dashboard Overview</h2>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+          {/* Financial Overview */}
+          <div>
+            <h3 className="text-2xl font-semibold text-blue-700 mb-4">Financial Overview</h3>
+            {accounts.length === 0 ? (
+              <p className="text-gray-600">No accounts found. Please process a transaction.</p>
+            ) : (
+              <ul className="space-y-2">
+                {accounts.map((account) => (
+                  <li key={account.id} className="flex justify-between items-center text-lg text-gray-800 border-b pb-2 last:border-b-0 last:pb-0">
+                    <span className="font-medium">{account.name} ({account.type})</span>
+                    <span className="font-bold text-green-700">₹ {Number(account.currentBalance).toFixed(2)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          {/* Inventory Overview */}
+          <div>
+            <h3 className="text-2xl font-semibold text-green-700 mb-4">Inventory Stock</h3>
+            {inventoryItems.length === 0 ? (
+              <p className="text-gray-600">No inventory items found. Process a transaction involving stock.</p>
+            ) : (
+              <ul className="space-y-2">
+                {inventoryItems.map((item) => (
+                  <li key={item.id} className="flex justify-between items-center text-lg text-gray-800 border-b pb-2 last:border-b-0 last:pb-0">
+                    <span className="font-medium">{item.name} ({item.itemType})</span>
+                    <div className="text-right">
+                      <span className="font-bold text-indigo-700">{item.currentStock.toFixed(3)} {item.unit}</span>
+                      {item.currentStockInKg !== undefined && (
+                        <span className="block text-sm text-gray-500">({item.currentStockInKg.toFixed(3)} kg)</span>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
+      </div>
     </div>
   );
 }

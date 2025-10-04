@@ -9,7 +9,107 @@ generator client {
   output   = "../src/generated/prisma"
 }
 
+
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+}
+
+// ----------------------------------------------------
+// Core Accounting Models
+// ----------------------------------------------------
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+model Account {
+  id              String         @id @default(uuid())
+  name            String         @unique
+  type            AccountType
+  currentBalance  Decimal        @default(0.00) @db.Decimal(10, 2) // Current running balance
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  journalEntries  JournalEntry[]
+}
+
+// Represents a single business transaction
+model Transaction {
+  id              String         @id @default(uuid())
+  description     String
+  transactionDate DateTime       @default(now())
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  journalEntries  JournalEntry[]
+  // Could add a 'status' like PENDING, COMPLETED, VOID
+}
+
+// Represents one debit or credit line item within a Transaction
+model JournalEntry {
+  id            String    @id @default(uuid())
+  transactionId String
+  accountId     String
+  entryType     String    // "DEBIT" or "CREDIT"
+  amount        Decimal   @db.Decimal(10, 2)
+  createdAt     DateTime  @default(now())
+
+  transaction Transaction @relation(fields: [transactionId], references: [id])
+  account     Account     @relation(fields: [accountId], references: [id])
+
+  @@index([transactionId])
+  @@index([accountId])
+  @@unique([transactionId, accountId, entryType]) // A transaction shouldn't have duplicate debit/credit for the same account type
+}
+
+// ----------------------------------------------------
+// Inventory Models (Paddy/Rice Mill Specific)
+// ----------------------------------------------------
+
+enum InventoryItemType {
+  PADDY // Raw material
+  RICE_PAKKI // Finished product, boiled
+  RICE_KACHI // Finished product, raw
+  RICE_BRAN // Byproduct
+  NAKKU_KINKI // Byproduct
+  BROKEN // Byproduct
+  HUSK // Byproduct
+  KHUDDI // Byproduct
+  BARDANA // Packaging material (new/old)
+  GOVT_BARDANA // Govt specific bardana
+}
+
+model InventoryItem {
+  id             String            @id @default(uuid())
+  name           String            @unique // e.g., "Paddy - Sona Masuri", "Rice Bran"
+  itemType       InventoryItemType
+  unit           String            @default("bags") // e.g., "bags", "kg", "quintals"
+  currentStock   Decimal           @default(0) @db.Decimal(15, 3) // Current quantity
+  weightPerUnit  Decimal?          @db.Decimal(10, 3) // e.g., 37.5 kg for paddy bag
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  stockMovements StockMovement[]
+}
+
+// Records changes in inventory stock
+model StockMovement {
+  id             String          @id @default(uuid())
+  inventoryItemId String
+  quantity       Decimal         @db.Decimal(15, 3) // Positive for increase, negative for decrease
+  unit           String          @default("bags") // Redundant but good for historical context
+  movementType   String          // e.g., "PURCHASE", "SALE", "MILLING_IN", "MILLING_OUT", "SHORTAGE", "GAIN", "DISPATCH"
+  reference      String?         // e.g., Transaction ID, Mill Batch ID
+  movementDate   DateTime        @default(now())
+  createdAt      DateTime        @default(now())
+
+  inventoryItem InventoryItem @relation(fields: [inventoryItemId], references: [id])
+
+  @@index([inventoryItemId])
+  @@index([movementType])
 }
